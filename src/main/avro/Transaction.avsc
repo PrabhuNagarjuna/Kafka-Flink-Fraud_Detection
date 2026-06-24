@@ -1,0 +1,12 @@
+{
+  "namespace": "com.finance.schema",
+  "type": "record",
+  "name": "Transaction",
+  "fields": [
+    {"name": "transactionId", "type": "string"},
+    {"name": "accountId", "type": "string"},
+    {"name": "amount", "type": "double"},
+    {"name": "currency", "type": "string"},
+    {"name": "timestamp", "type": "long"}
+  ]
+}

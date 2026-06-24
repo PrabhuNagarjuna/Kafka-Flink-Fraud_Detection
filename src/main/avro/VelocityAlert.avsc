@@ -1,0 +1,12 @@
+{
+  "namespace": "com.finance.schema",
+  "type": "record",
+  "name": "VelocityAlert",
+  "fields": [
+    {"name": "accountId", "type": "string"},
+    {"name": "totalAmount", "type": "double"},
+    {"name": "windowStart", "type": "long"},
+    {"name": "windowEnd", "type": "long"},
+    {"name": "alertType", "type": "string", "default": "SUSPICIOUS"}
+  ]
+}

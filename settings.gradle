@@ -1,0 +1,4 @@
+rootProject.name = 'kafka-flink-fraud-detection'
+
+include 'transaction-ingestor'
+include 'flink-processor'
