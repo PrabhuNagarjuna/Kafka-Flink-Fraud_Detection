@@ -1,88 +1,59 @@
-# Simple Spring Boot Web Application
+High-Level Analogy
+------------------
+Imagine you swipe your credit card several times in a foreign country. Within seconds, you get a text message from your bank asking, "Was this you?". The project we were building is a simplified version of the exact system that makes that instant alert possible.
 
-This is a basic starter Spring Boot application that demonstrates a simple web endpoint. It is built with Gradle and Java 17.
+The Goal: Detect "Velocity Fraud" in Real-Time
+----------------------------------------------
+The primary goal of the original project was to detect a specific type of financial fraud called "velocity fraud" as it happens.
+Velocity Fraud is when a stolen credit card or hacked bank account is used to make many transactions or spend a large amount of money in a very short period. The goal for the fraudster is to extract as much value as possible before the account is blocked. Our system was designed to watch a stream of transactions and raise an alert instantly if an account's activity suddenly becomes suspicious.
 
-## 1. Prerequisites
+The Step-by-Step Real-Time Flow
+-------------------------------
+Here is a detailed breakdown of what happens to a single transaction, step-by-step, in real-time:
 
-Before you begin, ensure you have the following installed on your system:
+The "Actors" in Our System:
 
-*   **Java Development Kit (JDK) 17 or later:** You can download it from [Oracle](https://www.oracle.com/java/technologies/downloads/) or use an open-source distribution like [OpenJDK](https://adoptium.net/).
-*   **Gradle 8.7 or later (Optional but Recommended):** While the Gradle Wrapper (`gradlew`) handles the build process without a local installation, having Gradle installed can be useful for initializing the wrapper itself. You can install it from the [official Gradle website](https://gradle.org/install/).
-*   **An IDE (Optional):** An Integrated Development Environment like IntelliJ IDEA or VS Code can make development easier, but it is not required to run the project.
+1.Transaction Ingestor (Spring Boot App): The entry point. It pretends to be a system connected to ATMs, websites, and payment terminals.
+2.Apache Kafka: The central nervous system. A high-speed, reliable message queue that acts as a buffer between components.
+3.Flink Processor (The Brains): The real-time analytics engine that actually looks for fraud.
 
----
+The Journey of a Transaction:
 
-## 2. Building the Project
+1.A Transaction Occurs (Milliseconds 0-10):
+◦A customer makes a purchase for $500.
+◦Our Transaction Ingestor service simulates this by creating a dummy XML message representing the transaction (transaction ID, account ID, amount, timestamp).
 
-The project includes a Gradle Wrapper, which is the recommended way to build and run the application. This ensures that a consistent version of Gradle is used, making the build process reliable.
+2.Ingestion and Standardization (Milliseconds 10-50):
+◦The Ingestor's MqListenerService immediately picks up this "message".
+◦It passes the raw XML to the XmlParserService, which converts it into a clean Java object.
+◦The KafkaProducerService takes this Java object and sends it as a standardized message (using an Avro schema) into a specific channel (a "topic") in Apache Kafka called raw-transactions.
 
-1.  **Open a terminal** (like PowerShell, Command Prompt, or Git Bash).
-2.  **Navigate to the project's root directory:**
-    ```sh
-    cd C:\Users\Admin\IdeaProjects\Kafka-Flink-Fraud_Detection
-    ```
-3.  **Run the build command:**
-    *   On **Windows**:
-        ```sh
-        .\gradlew.bat build
-        ```
-    *   On **macOS or Linux**:
-        ```sh
-        ./gradlew build
-        ```
+3.Into the Stream (Milliseconds 50-60):
+◦The transaction now exists as a message in the raw-transactions Kafka topic. It's like a letter that has just been dropped into a high-speed postal sorting facility. It's waiting for the fraud detection system to read it.
 
-This command will compile all the Java code, run any automated tests, and package the application into a `.jar` file located in the `build/libs` directory. The first time you run this, it may take a minute to download the specific version of Gradle defined in the project.
 
----
+4.Real-Time Analysis (Milliseconds 60-100):
+◦This is where the magic happens. The Flink Processor is running continuously and is always listening to the raw-transactions topic.
+◦As soon as our $500 transaction message appears, Flink reads it.
+◦Grouping: Flink immediately groups this transaction with all other recent transactions belonging to the same account ID.
+◦The Sliding Window: This is the core of the logic. Flink maintains a "sliding window" of time for each account. In our design, it was a 5-minute window that slides forward every 1 minute. 
 
-## 3. Running the Application
 
-Once the project is built successfully, you can run it using the `bootRun` task provided by the Spring Boot plugin for Gradle.
+▪Example: Flink looks at all transactions for Account "A" between 10:00 AM and 10:05 AM.
+▪Then, it looks at all transactions for Account "A" between 10:01 AM and 10:06 AM.
+◦The Calculation: For every single 5-minute window, Flink performs a simple calculation: SUM(amount). It adds up the total amount of money spent by that account within that 5-minute slice of time.
+◦The Decision: After calculating the sum for a window, Flink checks against our rule: IF SUM > 10,000.
 
-1.  **Make sure you are in the project's root directory** in your terminal.
-2.  **Run the application:**
-    *   On **Windows**:
-        ```sh
-        .\gradlew.bat bootRun
-        ```
-    *   On **macOS or Linux**:
-        ```sh
-        ./gradlew bootRun
-        ```
+5.The Alert is Triggered (or Not):
+◦Scenario A (No Fraud): The total amount for the account in the last 5 minutes is only $1,200. This is less than our $10,000 threshold. Flink does nothing and simply moves on to the next window.
+◦Scenario B (Fraud Detected!): A fraudster has made 25 transactions of $500 each in the last 4 minutes. The sum for the current 5-minute window is now $12,500. This is greater than our $10,000 threshold. Flink immediately creates a new "Alert" message.
 
-You will see log output from Spring Boot. When the application is ready, you will see a message similar to `Started MainApplication in ... seconds`. The application is now running and listening for requests on port `8080`.
+6.Alert Delivery (Milliseconds 100-150):
+◦The Flink job sends this new VelocityAlert message to a different Kafka topic called velocity-alerts.
 
----
+7.Downstream Action (The Real-World Result):
+◦In a complete system, other services would be listening to the velocity-alerts topic. One service might immediately send an SMS to the customer. Another might automatically put a temporary block on the account. A third might log the alert in a database for a human analyst to review.
 
-## 4. Testing the Application
+The entire process, from the transaction occurring to an alert being generated, happens in a fraction of a second. This is what makes it a real-time system.
 
-There are two primary ways to test this application:
 
-### Automated Tests
-
-The project includes a test file that checks if the application starts correctly and if the web endpoint returns the expected message.
-
-1.  **Run the test command** in your terminal from the project root:
-    *   On **Windows**:
-        ```sh
-        .\gradlew.bat test
-        ```
-    *   On **macOS or Linux**:
-        ```sh
-        ./gradlew test
-        ```
-2.  If all tests pass, you will see a `BUILD SUCCESSFUL` message.
-
-### Manual Testing (End-to-End)
-
-This method verifies that the application is running and accessible from an external client, like your web browser.
-
-1.  **Ensure the application is running** (using the `bootRun` command from Step 3).
-2.  **Open your web browser.**
-3.  **Navigate to the following URL:**
-    ```
-    http://localhost:8080
-    ```
-4.  You should see the message **"Hello from MainApplication!"** displayed in your browser. This confirms that the application is working from end to end.
-
-To stop the running application, go back to the terminal where it is running and press `Ctrl + C`.
