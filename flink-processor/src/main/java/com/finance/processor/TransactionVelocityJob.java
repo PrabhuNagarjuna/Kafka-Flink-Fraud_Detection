@@ -4,8 +4,6 @@ import com.finance.schema.Transaction;
 import com.finance.schema.VelocityAlert;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.api.common.functions.AggregateFunction;
-import org.apache.flink.connector.kafka.sink.KafkaRecordSerializationSchema;
-import org.apache.flink.connector.kafka.sink.KafkaSink;
 import org.apache.flink.connector.kafka.source.KafkaSource;
 import org.apache.flink.connector.kafka.source.enumerator.initializer.OffsetsInitializer;
 import org.apache.flink.formats.avro.registry.confluent.ConfluentRegistryAvroDeserializationSchema;
@@ -28,7 +26,13 @@ public class TransactionVelocityJob {
     private static final String KAFKA_BOOTSTRAP_SERVERS = "localhost:9092";
     private static final String SCHEMA_REGISTRY_URL = "http://localhost:8081";
     private static final String RAW_TRANSACTIONS_TOPIC = "raw-transactions";
-    private static final String VELOCITY_ALERTS_TOPIC = "velocity-alerts";
+
+    // IBM MQ Configuration
+    private static final String MQ_HOST = "localhost";
+    private static final int MQ_PORT = 1414;
+    private static final String MQ_CHANNEL = "DEV.APP.SVRCONN";
+    private static final String MQ_QUEUE_MANAGER = "QM1";
+    private static final String MQ_QUEUE_NAME = "fraud-alerts";
 
     public static void main(String[] args) throws Exception {
         final StreamExecutionEnvironment env = StreamExecutionEnvironment.getExecutionEnvironment();
@@ -62,17 +66,8 @@ public class TransactionVelocityJob {
                 .window(SlidingEventTimeWindows.of(Time.minutes(5), Time.minutes(1)))
                 .aggregate(new SumAggregator(), new AlertingWindowFunction());
 
-        // --- Kafka Sink ---
-        KafkaSink<VelocityAlert> sink = KafkaSink.<VelocityAlert>builder()
-                .setBootstrapServers(KAFKA_BOOTSTRAP_SERVERS)
-                .setRecordSerializer(KafkaRecordSerializationSchema.builder()
-                        .setTopic(VELOCITY_ALERTS_TOPIC)
-                        .setValueSerializationSchema(new AvroValueSerializationSchema<>(VelocityAlert.class, SCHEMA_REGISTRY_URL))
-                        .build()
-                )
-                .build();
-
-        alerts.sinkTo(sink);
+        // --- IBM MQ Sink ---
+        alerts.addSink(new IbmMqSink(MQ_HOST, MQ_PORT, MQ_CHANNEL, MQ_QUEUE_MANAGER, MQ_QUEUE_NAME));
 
         LOG.info("Starting Flink job: TransactionVelocityJob");
         env.execute("Transaction Velocity Fraud Detector");
